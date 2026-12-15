@@ -157,7 +157,7 @@ admin_origin: https://pixel-admin.srv.gentoomaniac.net
 
 ## Network isolation (decided 2026-12-15)
 
-The pixel runs on its own VM (e.g. `sto-pixel-a1`, created with Terraform, `vlan_id` on its
+The pixel runs on its own VM (`sto-dmz-a1`, named for the DMZ so later public services can join it, created with Terraform, `vlan_id` on its
 network device) in the servers VLAN 10.1.100.0/24, which isn't on Proxmox yet.
 
 Prerequisites (user, in UniFi and Proxmox):
