@@ -171,7 +171,7 @@ Firewall, everything not listed is blocked:
 |---|---|---|---|
 | Internet | VM | WAN 443 -> VM 8443 (port forward) | the pixel, Traefik's public entrypoint |
 | main LAN, WireGuard, Teleport | VM | 443, 22 | admin UI (internal entrypoint), SSH |
-| sto-grafana-b1 | VM | 9100, admin metrics via 443 | Prometheus |
+| sto-grafana-b1 (10.1.1.57) | VM | 9100 node, 9101 cAdvisor, 8080 Traefik metrics, 443 pixel admin `/metrics` | Prometheus |
 | VM | CoreDNS 10.1.1.52/53 | 53 | DNS |
 | VM | Forgejo, Vault | 443 (and Forgejo SSH if Puppet pulls over it) | Puppet code and secrets |
 | VM | otelcol on grafana-b1 | 4318 | run-puppet traces (optional) |
