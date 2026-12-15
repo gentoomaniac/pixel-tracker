@@ -1,8 +1,8 @@
 # pixel-tracker design
 
-A 1x1 pixel for statically hosted websites. It counts page views and rough unique visitors per
-site and country, exports them to Prometheus, and has a small admin UI to manage sites. No
-cookies, no JavaScript, no raw IPs stored or logged.
+A 1x1 pixel for statically hosted websites. It counts page views per site and country, exports
+them to Prometheus, and has a small admin UI to manage sites. No cookies, no JavaScript, no
+visitor identification: each request is turned into a country and then forgotten.
 
 Started 2026-12-15. Decisions marked **open** still need the user's answer.
 
@@ -24,8 +24,8 @@ has a readable slug (lower-case letters, digits, `-`) used in the admin UI and a
 
 | Listener | Paths | Exposure |
 |---|---|---|
-| public, `:8080` | `GET /p/{site}.gif`, `GET /healthz` | internet, through Traefik |
-| admin, `:8081` | `/` (admin UI), `/metrics` | LAN only (Traefik allowlist `homelab::trusted_ranges`) |
+| public, `:8080` | `GET`/`HEAD /p/{id}.gif` only | internet, through Traefik |
+| admin, `:8081` | `/` (admin UI), `/metrics`, `/healthz` | LAN only (Traefik allowlist `homelab::trusted_ranges`) |
 
 Two listeners so a Traefik misroute can never put the admin UI or metrics on the internet.
 
@@ -41,13 +41,15 @@ The public side must reveal nothing but the pixel (user, 2026-12-15):
 - No `Server`, version or framework headers, no error text, no redirects. Query strings are
   ignored. Unknown, disabled and filtered IDs get the same GIF as valid ones, so IDs can't be
   enumerated.
+- Rate limiting per client IP is Traefik's `rateLimit` middleware on the pixel router, so the
+  application keeps no per-IP state at all.
 - `ReadHeaderTimeout` of a few seconds, a small `MaxHeaderBytes` (e.g. 8 KiB), short
   write and idle timeouts.
 - Container: `scratch`, non-root user, read-only root filesystem, all capabilities dropped,
   only `/data` writable.
 - Optional, stronger: the same binary with `serve-pixel` and `serve-admin` subcommands, run as
-  two containers sharing the SQLite volume (WAL), so the public container doesn't run the admin
-  code at all. Not planned for v0.1.
+  two containers sharing the SQLite file, so the public container doesn't run the admin code at
+  all (the pixel side then needs its own internal metrics port). Not planned for v0.1.
 
 ## Pixel request
 
@@ -64,42 +66,27 @@ The public side must reveal nothing but the pixel (user, 2026-12-15):
    `pixel_ignored_total{reason="referer"|"bot"|"dnt"}`.
 5. Country: ISO 3166 alpha-2 from the geo database; `unknown` when there's no match, `private`
    for private/loopback addresses.
-6. Unique visitor: `hash = HMAC-SHA256(salt, site | ip | fingerprint)`, first 16 bytes. The
-   fingerprint is what the request headers carry (no JavaScript with a pixel): `User-Agent`,
-   `Accept-Language`, `Accept-Encoding`, and Chromium's default client hints `Sec-CH-UA`,
-   `Sec-CH-UA-Mobile`, `Sec-CH-UA-Platform` (empty when missing). If the hash isn't in the seen
-   table, insert it and increment `pixel_unique_visitors_total`; either way set its `last_seen`
-   to now.
-7. Increment `pixel_hits_total`.
-
-A per-IP rate limit (in memory, e.g. 60 requests/minute) stops one client from inflating counts;
-over the limit counts as `pixel_ignored_total{reason="rate_limit"}`.
+6. Increment `pixel_hits_total{site, country}`. The IP and headers go out of scope with the
+   request; nothing about the visitor is kept.
 
 ## Privacy
 
-Goal (user, 2026-12-15): distinguish visitors, never know who they are.
+Decided 2026-12-15: page views only, no unique visitors. A hashed visitor ID kept for weeks would
+most likely still be personal data under GDPR (pseudonymised), so the tracker doesn't build one.
 
-- Static salt, 32 random bytes, from the environment (Vault in the deployment), **not** stored in
-  the database: the hash input space (IPv4 x common browsers) is small enough to brute-force, so
-  a leaked database alone must not be enough to test whether a given IP visited.
-- Sliding window: a hash is deleted when it hasn't been seen for `retention_days` (global
-  setting, 30-90, default 90; purged hourly). A visitor who returns within the window is not a
-  new unique; one who returns later is.
-- Raw IPs and headers are never written to disk or logs (the hash prefix at most, at debug
-  level).
-- A browser update (new User-Agent) or a new IP makes the same person a new unique; phones
-  change IP often, so uniques are overcounted. Accepted: the numbers are rough.
-- Legal note for the user, not a code decision: a hashed identifier kept for up to 90 days is
-  most likely still personal data under GDPR (pseudonymised), even without cookies; whether the
-  sites need a notice is the user's call.
+- The client IP is used for exactly one thing, the country lookup, in memory during the request.
+- No IP, User-Agent, Referer or any other header value is written to disk, logs or metrics; the
+  Referer and User-Agent are only compared against the site's filters.
+- No cookies, no identifiers, no per-IP state in the application (rate limiting is in Traefik;
+  Traefik's access log for this router must be off or drop the client IP, see Deployment).
+- The sites carry a short note that page views are counted per country without storing
+  personal data (written by the user).
 
 ## Metrics
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
 | `pixel_hits_total` | counter | site, country | counted page views |
-| `pixel_unique_visitors_total` | counter | site, country | hit from a hash not seen in the last `retention_days` |
-| `pixel_visitors_in_window` | gauge | site | hashes in the seen table, i.e. unique visitors in the last `retention_days` |
 | `pixel_ignored_total` | counter | site, reason | requests not counted |
 | `pixel_site_info` | gauge (1) | site, name, enabled | one per configured site |
 | `pixel_geoip_build_timestamp_seconds` | gauge | | build date of the loaded geo database |
@@ -108,9 +95,6 @@ Cardinality is bounded: `site` only takes configured slugs (plus `unknown`), `co
 codes plus `unknown`/`private`. Counters start at 0 for every configured site on startup.
 
 The tracker doesn't aggregate; Prometheus keeps the time series (user, 2026-12-15).
-`increase(pixel_unique_visitors_total[$__range])` is "new visitors in the range" (new = not
-seen in the previous `retention_days`), not exact uniques over the range; the dashboard labels
-it that way. `pixel_visitors_in_window` gives "unique visitors in the last N days" directly.
 
 ## Geo database
 
@@ -125,11 +109,9 @@ the README. MaxMind GeoLite2-Country works with the same code if ever preferred 
 SQLite via `modernc.org/sqlite` (no CGO, keeps the `scratch` image), file in `/data`.
 
 - `sites(id PK, slug UNIQUE, name, allowed_hosts, enabled, require_referer, count_bots, respect_dnt, created_at)`
-- `settings(key PK, value)`: `retention_days`
-- `seen(site, hash, last_seen, PK(site, hash))`, index on `last_seen` for the purge
 
-Writes to `seen` happen on every hit; batch them (e.g. flush every few seconds) if SQLite turns
-out to be a bottleneck, keeping an in-memory map as the source of truth for the check.
+Only the admin UI writes; the pixel path reads the sites from an in-memory copy that is
+refreshed on every admin change, so a hit never touches the database.
 
 Counters themselves are not persisted: Prometheus handles counter resets on restart.
 
@@ -137,13 +119,12 @@ Counters themselves are not persisted: Prometheus handles counter resets on rest
 
 Server-rendered `html/template`, embedded with `embed.FS`, no JavaScript needed.
 
-- Site list with today's hits and current uniques, and the embed snippet.
+- Site list with the hits since start, and the embed snippet.
 - Create site: slug, name, allowed hosts; the random ID is generated (both immutable).
 - Edit: name, allowed hosts, enabled, require_referer, count_bots, respect_dnt.
-- Reset site: clears its seen set (uniques start over) and zeroes its in-process counters.
+- Reset site: zeroes its in-process counters.
   Prometheus keeps the history; deleting it needs the Prometheus admin API and is out of scope.
 - Delete site (with confirmation): removes it and its series.
-- Global settings: `retention_days` (30-90).
 
 No login of its own: access is limited by the Traefik allowlist, optionally Authelia in front
 (**open**). Because there's no login, every state change is a POST that checks the `Origin`
@@ -157,23 +138,22 @@ public_listen: ":8080"
 admin_listen: ":8081"
 database: /data/pixel-tracker.db
 geoip_database: /data/dbip-country-lite.mmdb
-salt: "${env:PIXEL_SALT}"            # 32+ random bytes, base64; from Vault, never in the DB
 trusted_proxies: ["172.16.0.0/12"]   # Traefik's Docker network
 admin_origin: https://pixel-admin.srv.gentoomaniac.net
-rate_limit_per_minute: 60
 ```
 
 ## Deployment (puppet repo, not here)
 
 - Image `ghcr.io/gentoomaniac/pixel-tracker:vX.Y.Z-amd64` from the goreleaser release workflow.
 - Puppet role: `docker::run`, `/srv/pixel-tracker` for data, a monthly timer that downloads the
-  DB-IP mmdb, Traefik labels for both routers, a Prometheus scrape job for `:8081/metrics`.
+  DB-IP mmdb, Traefik labels for both routers (the pixel router with a `rateLimit` middleware
+  and no client IPs in Traefik's access log), a Prometheus scrape job for `:8081/metrics`.
 - Grafana dashboard built in code in `scripts/grafana-dashboards` (like `truenas_dashboard.py`):
   variable `site` = `label_values(pixel_site_info, site)` (multi, all); geomap panel
   (location mode Lookup, gazetteer countries, ISO 2 codes) on
   `sum by (country) (increase(pixel_hits_total{site=~"$site"}[$__range]))`; time series of hits
-  and unique visitors; stat panels for totals; table of top countries; ignored requests by reason.
-- Backups: the SQLite file only holds sites and settings that matter; add it to a `backup::job`.
+  per site; stat panels for totals; table of top countries; ignored requests by reason.
+- Backups: the SQLite file holds the sites (IDs are embedded in pages); add it to a `backup::job`.
 
 ## Open questions for the user
 
@@ -184,6 +164,6 @@ rate_limit_per_minute: 60
 2. Authelia in front of the admin UI, or the LAN allowlist alone? (The user said LAN only;
    Authelia would be on top.)
 
-Decided 2026-12-15: fixed URL with the site ID in the pixel path; headers fingerprint in the
-hash; static salt with a 30-90 day sliding window; admin and pixel on separate ports, admin LAN
-only; no aggregation in the tracker.
+Decided 2026-12-15: fixed URL with the site ID in the pixel path; page views per country only,
+no unique visitors and nothing about the visitor kept; admin and pixel on separate ports, admin
+LAN only; no aggregation in the tracker.
