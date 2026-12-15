@@ -158,12 +158,17 @@ admin_origin: https://pixel-admin.srv.gentoomaniac.net
 ## Network isolation (decided 2026-12-15)
 
 The pixel runs on its own VM (`sto-dmz-a1`, named for the DMZ so later public services can join it, created with Terraform, `vlan_id` on its
-network device) in the servers VLAN 10.1.100.0/24, which isn't on Proxmox yet.
+network device) in the DMZ, VLAN 107, 10.1.107.0/24, address 10.1.107.10 (10.1.100.0/24 is kept
+for a later servers network).
 
-Prerequisites (user, in UniFi and Proxmox):
-- The switch port of the Proxmox host carries the servers VLAN tagged.
-- `vmbr0` on Proxmox is VLAN aware.
-- The servers network is its own firewall zone in UniFi.
+- Proxmox: no change. `vmbr0` isn't VLAN aware; for a NIC with `vlan_id` Proxmox creates
+  `eno1.107` and `vmbr0v107` itself when the VM starts.
+- UniFi: the DMZ is its own firewall zone; the Proxmox switch port carries VLAN 107 tagged,
+  native network unchanged.
+- Install: on the LAN with DHCP (PXE, TFTP and ks stay out of the DMZ), then the static address
+  and `vlan_id = 107` together. The MAC is fixed in Terraform.
+- Traefik allowlists on the LAN hosts: `homelab::dmz_ranges` is only on Vault and the arch repo;
+  everything else answers the DMZ with 403.
 
 Firewall, everything not listed is blocked:
 
@@ -172,16 +177,17 @@ Firewall, everything not listed is blocked:
 | Internet | VM | WAN 443 -> VM 8443 (port forward) | the pixel, Traefik's public entrypoint |
 | main LAN, WireGuard, Teleport | VM | 443, 22 | admin UI (internal entrypoint), SSH |
 | sto-grafana-b1 (10.1.1.57) | VM | 9100 node, 9101 cAdvisor, 8080 Traefik metrics, 443 pixel admin `/metrics` | Prometheus |
-| VM | CoreDNS 10.1.1.52/53 | 53 | DNS |
-| VM | Forgejo, Vault | 443 (and Forgejo SSH if Puppet pulls over it) | Puppet code and secrets |
+| VM | CoreDNS 10.1.1.52/53 | 53 TCP and UDP | DNS |
+| VM | Vault 10.1.1.59, arch repo 10.1.1.19 | 443 | secrets, homelab pacman repo |
 | VM | otelcol on grafana-b1 | 4318 | run-puppet traces (optional) |
-| VM | internet | 80, 443 | pacman, ghcr.io, DB-IP download |
+| VM | internet | 80, 443 | Puppet code from GitHub (Forgejo stays LAN only), pacman, ghcr.io, DB-IP download |
 
 Traefik on the VM has two entrypoints: `public` (:8443) carries only the pixel router (Host
 `pixel.gentoomaniac.net`, PathPrefix `/p/`, `rateLimit`, no access log); `websecure` (:443) the
 admin router with the LAN allowlist. The port forward targets :8443 only, so nothing on :443 is
 reachable from the internet. TLS uses the existing `*.gentoomaniac.net` certificate from Vault
-(check it covers `pixel.gentoomaniac.net`).
+(it covers `pixel.gentoomaniac.net`); it is also the default certificate, so clients without SNI
+don't see the internal srv names.
 
 ## Open questions for the user
 
@@ -189,7 +195,7 @@ reachable from the internet. TLS uses the existing `*.gentoomaniac.net` certific
    public exists yet: no public Traefik entrypoint, no port forward; this is the first
    internet-facing service. The home IP is dynamic (`vpn.gentoomaniac.net` is kept current by
    clouddns-update on infra-b1), so `pixel` can be a CNAME to it in Cloud DNS. Host: a new VM of
-   its own in the servers VLAN 10.1.100.0/24 (user, 2026-12-15), see "Network isolation".
+   its own in the DMZ, VLAN 107 (user, 2026-12-15), see "Network isolation".
 2. Authelia in front of the admin UI, or the LAN allowlist alone? (The user said LAN only;
    Authelia would be on top.)
 
