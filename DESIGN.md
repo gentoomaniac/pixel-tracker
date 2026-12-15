@@ -180,7 +180,7 @@ Firewall, everything not listed is blocked:
 | VM | CoreDNS 10.1.1.52/53 | 53 TCP and UDP | DNS |
 | VM | Vault 10.1.1.59, arch repo 10.1.1.19 | 443 | secrets, homelab pacman repo |
 | VM | otelcol on grafana-b1 | 4318 | run-puppet traces (optional) |
-| VM | internet | 80, 443 | Puppet code from GitHub (Forgejo stays LAN only), pacman, ghcr.io, DB-IP download |
+| VM | internet | any (user, 2026-12-15) | Puppet code from GitHub (Forgejo stays LAN only), pacman, ghcr.io, DB-IP, NTP |
 
 Traefik on the VM has two entrypoints: `public` (:8443) carries only the pixel router (Host
 `pixel.gentoomaniac.net`, PathPrefix `/p/`, `rateLimit`, no access log); `websecure` (:443) the
