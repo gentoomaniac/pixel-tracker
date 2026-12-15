@@ -157,10 +157,11 @@ admin_origin: https://pixel-admin.srv.gentoomaniac.net
 
 ## Open questions for the user
 
-1. **Public exposure:** the pixel must be reachable from the internet. Which host serves it, and
-   which public hostname (e.g. `pixel.gentoomaniac.net`)? Is there a public Traefik entrypoint
-   or port forward today, or does this need one? It's a small Go binary, not PHP, but still the
-   first new internet-facing service.
+1. **Public exposure:** public hostname `pixel.gentoomaniac.net` (user, 2026-12-15). Nothing
+   public exists yet: no public Traefik entrypoint, no port forward; this is the first
+   internet-facing service. The home IP is dynamic (`vpn.gentoomaniac.net` is kept current by
+   clouddns-update on infra-b1), so `pixel` can be a CNAME to it in Cloud DNS. Still open: which
+   host runs it.
 2. Authelia in front of the admin UI, or the LAN allowlist alone? (The user said LAN only;
    Authelia would be on top.)
 
