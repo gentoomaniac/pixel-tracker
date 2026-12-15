@@ -155,13 +155,41 @@ admin_origin: https://pixel-admin.srv.gentoomaniac.net
   per site; stat panels for totals; table of top countries; ignored requests by reason.
 - Backups: the SQLite file holds the sites (IDs are embedded in pages); add it to a `backup::job`.
 
+## Network isolation (decided 2026-12-15)
+
+The pixel runs on its own VM (e.g. `sto-pixel-a1`, created with Terraform, `vlan_id` on its
+network device) in the servers VLAN 10.1.100.0/24, which isn't on Proxmox yet.
+
+Prerequisites (user, in UniFi and Proxmox):
+- The switch port of the Proxmox host carries the servers VLAN tagged.
+- `vmbr0` on Proxmox is VLAN aware.
+- The servers network is its own firewall zone in UniFi.
+
+Firewall, everything not listed is blocked:
+
+| From | To | Ports | Why |
+|---|---|---|---|
+| Internet | VM | WAN 443 -> VM 8443 (port forward) | the pixel, Traefik's public entrypoint |
+| main LAN, WireGuard, Teleport | VM | 443, 22 | admin UI (internal entrypoint), SSH |
+| sto-grafana-b1 | VM | 9100, admin metrics via 443 | Prometheus |
+| VM | CoreDNS 10.1.1.52/53 | 53 | DNS |
+| VM | Forgejo, Vault | 443 (and Forgejo SSH if Puppet pulls over it) | Puppet code and secrets |
+| VM | otelcol on grafana-b1 | 4318 | run-puppet traces (optional) |
+| VM | internet | 80, 443 | pacman, ghcr.io, DB-IP download |
+
+Traefik on the VM has two entrypoints: `public` (:8443) carries only the pixel router (Host
+`pixel.gentoomaniac.net`, PathPrefix `/p/`, `rateLimit`, no access log); `websecure` (:443) the
+admin router with the LAN allowlist. The port forward targets :8443 only, so nothing on :443 is
+reachable from the internet. TLS uses the existing `*.gentoomaniac.net` certificate from Vault
+(check it covers `pixel.gentoomaniac.net`).
+
 ## Open questions for the user
 
 1. **Public exposure:** public hostname `pixel.gentoomaniac.net` (user, 2026-12-15). Nothing
    public exists yet: no public Traefik entrypoint, no port forward; this is the first
    internet-facing service. The home IP is dynamic (`vpn.gentoomaniac.net` is kept current by
-   clouddns-update on infra-b1), so `pixel` can be a CNAME to it in Cloud DNS. Still open: which
-   host runs it.
+   clouddns-update on infra-b1), so `pixel` can be a CNAME to it in Cloud DNS. Host: a new VM of
+   its own in the servers VLAN 10.1.100.0/24 (user, 2026-12-15), see "Network isolation".
 2. Authelia in front of the admin UI, or the LAN allowlist alone? (The user said LAN only;
    Authelia would be on top.)
 
