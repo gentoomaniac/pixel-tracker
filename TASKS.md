@@ -4,13 +4,16 @@ The design is in DESIGN.md. Each task is one or a few atomic commits with tests;
 `go vet`, `go test -race ./...` pass on every commit (the CI in `.github/workflows` runs the same).
 
 1. **Config and storage:** config file (`${env:NAME}` substitution like truenas-exporter), SQLite
-   store for sites, settings, salt and seen set, with migrations on startup. Tests on a temp DB.
+   store for sites, settings and the seen table, with migrations on startup. Tests on a temp DB.
 2. **Pixel handler:** public listener, 43-byte GIF, headers, client IP with trusted proxies,
-   site lookup, referer/bot/DNT filters, rate limit. Table tests with `httptest`.
+   site lookup by ID, referer/bot/DNT filters, rate limit, the hardening list in DESIGN.md
+   ("Exposing only the pixel"). Table tests with `httptest`, including that every other path
+   and method is a bare 404.
 3. **Geo lookup:** mmdb reader, `unknown`/`private` handling, reload on mtime change. Test with
    MaxMind's test data (`GeoIP2-Country-Test.mmdb` from github.com/maxmind/MaxMind-DB, which has
    the same `country.iso_code` layout as DB-IP).
-4. **Uniques and metrics:** salt per period, HMAC hash, seen set, period rollover, all metrics
+4. **Uniques and metrics:** static salt from config, header fingerprint, HMAC hash, seen table
+   with sliding window and hourly purge, all metrics
    from DESIGN.md, counters at 0 for configured sites. Tests with an injectable clock.
 5. **Admin UI:** admin listener with `/metrics`, site list/create/edit/reset/delete, global
    settings, Origin check on every POST, embed snippet, DB-IP attribution. `httptest` tests for
