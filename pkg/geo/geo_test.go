@@ -201,3 +201,18 @@ func TestConcurrentLookupsDuringReload(t *testing.T) {
 	close(stop)
 	lookups.Wait()
 }
+
+func TestCountriesAreUniqueCodes(t *testing.T) {
+	seen := map[string]bool{}
+	for _, code := range Countries {
+		valid := code == Unknown || code == Private ||
+			(len(code) == 2 && code[0] >= 'A' && code[0] <= 'Z' && code[1] >= 'A' && code[1] <= 'Z')
+		if !valid || seen[code] {
+			t.Errorf("bad or duplicate code %q", code)
+		}
+		seen[code] = true
+	}
+	if len(Countries) != 252 {
+		t.Errorf("len = %d, want 249 ISO codes, XK, unknown and private", len(Countries))
+	}
+}

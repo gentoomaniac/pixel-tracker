@@ -9,6 +9,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/gentoomaniac/pixel-tracker/pkg/config"
+	"github.com/gentoomaniac/pixel-tracker/pkg/geo"
 )
 
 func newMetrics() *Metrics { return New(func() int64 { return 1700000000 }) }
@@ -47,8 +48,15 @@ func TestRegisterSitesCreatesInfoAndZeroCounters(t *testing.T) {
 		`pixel_ignored_total{reason="unknown_site",site="blog"} 0`,
 		`pixel_ignored_total{reason="dnt",site="blog"} 0`,
 		`pixel_ignored_total{reason="unknown_site",site="unknown"} 0`,
+		`pixel_hits_total{country="SE",site="blog"} 0`,
+		`pixel_hits_total{country="XK",site="blog"} 0`,
+		`pixel_hits_total{country="unknown",site="blog"} 0`,
+		`pixel_hits_total{country="private",site="blog"} 0`,
 		`pixel_geoip_build_timestamp_seconds 1.7e+09`,
-	}, nil)
+	}, []string{`pixel_hits_total{country="SE",site="unknown"}`})
+	if got := testutil.CollectAndCount(m.hits); got != len(geo.Countries) {
+		t.Errorf("hit series = %d, want one per country for blog only", got)
+	}
 	if got := testutil.CollectAndCount(m.ignored); got != 12 {
 		t.Errorf("ignored series = %d, want 6 reasons for blog and for unknown", got)
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/gentoomaniac/pixel-tracker/pkg/config"
+	"github.com/gentoomaniac/pixel-tracker/pkg/geo"
 	"github.com/gentoomaniac/pixel-tracker/pkg/pixel"
 )
 
@@ -74,13 +75,16 @@ func (m *Metrics) Ignored(site, reason string) {
 	m.ignored.WithLabelValues(site, reason).Inc()
 }
 
-// RegisterSites sets pixel_site_info and creates the ignored counters at 0 for the configured
-// sites, once at startup. Hit counters can't be created up front because the countries aren't
-// known.
+// RegisterSites sets pixel_site_info and creates the ignored and hit counters at 0 for the
+// configured sites, once at startup. Prometheus' increase() doesn't count a series' first
+// sample, so a counter that first appears at 1 would lose that hit on the dashboard.
 func (m *Metrics) RegisterSites(configured []config.Site) {
 	for _, site := range configured {
 		m.info.WithLabelValues(site.Slug, site.Name, strconv.FormatBool(site.Enabled)).Set(1)
 		m.precreateIgnored(site.Slug)
+		for _, country := range geo.Countries {
+			m.hits.WithLabelValues(site.Slug, country)
+		}
 	}
 }
 

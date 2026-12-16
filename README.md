@@ -46,7 +46,7 @@ On the admin listener at `/metrics`:
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `pixel_hits_total` | site, country | counted page views (ISO 3166 code, `private` or `unknown`) |
+| `pixel_hits_total` | site, country | counted page views (ISO 3166 code, `XK`, `private` or `unknown`) |
 | `pixel_ignored_total` | site, reason | not counted: `unknown_site`, `disabled`, `excluded`, `referer`, `bot`, `dnt` |
 | `pixel_site_info` | site, name, enabled | 1 per configured site |
 | `pixel_geoip_build_timestamp_seconds` | | build date of the loaded geo database |
