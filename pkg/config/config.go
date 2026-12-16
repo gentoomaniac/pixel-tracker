@@ -18,9 +18,9 @@ const (
 )
 
 // envReference matches ${env:NAME} and ${env:NAME:-default}.
-var envReference = regexp.MustCompile(`\${env:(?P<Env>[a-zA-Z0-9-_]+)(:-(?P<Default>.+))?}`)
+var envReference = regexp.MustCompile(`\${env:(?P<Env>[a-zA-Z0-9-_]+)(:-(?P<Default>[^}]*))?}`)
 
-// EnvString is a string that expands an ${env:NAME:-default} reference, so secrets
+// EnvString is a string that expands every ${env:NAME:-default} reference in it, so secrets
 // can come from the environment while the config file stays public.
 type EnvString string
 
@@ -30,17 +30,13 @@ func (e *EnvString) UnmarshalYAML(unmarshal func(interface{}) error) error {
 		return err
 	}
 
-	matches := envReference.FindStringSubmatch(str)
-	if len(matches) == 0 {
-		*e = EnvString(str)
-		return nil
-	}
-
-	value, ok := os.LookupEnv(matches[1])
-	if !ok {
-		value = matches[3]
-	}
-	*e = EnvString(value)
+	*e = EnvString(envReference.ReplaceAllStringFunc(str, func(reference string) string {
+		matches := envReference.FindStringSubmatch(reference)
+		if value, ok := os.LookupEnv(matches[1]); ok {
+			return value
+		}
+		return matches[3]
+	}))
 
 	return nil
 }

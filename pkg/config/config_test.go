@@ -42,6 +42,40 @@ func TestParseEnvDefault(t *testing.T) {
 	}
 }
 
+func TestParseEnvInsideString(t *testing.T) {
+	t.Setenv("PIXEL_TEST_HOST", "admin.example.org")
+
+	c, err := Parse([]byte("database: /d.db\nadmin_origin: https://${env:PIXEL_TEST_HOST}:${env:PIXEL_TEST_UNSET:-8081}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AdminOrigin != "https://admin.example.org:8081" {
+		t.Errorf("admin_origin = %q", c.AdminOrigin)
+	}
+}
+
+func TestParseTwoEnvReferences(t *testing.T) {
+	const config = "database: /d.db\nadmin_origin: https://${env:PIXEL_TEST_A:-a}.${env:PIXEL_TEST_B:-b}\n"
+
+	c, err := Parse([]byte(config))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AdminOrigin != "https://a.b" {
+		t.Errorf("defaults: admin_origin = %q", c.AdminOrigin)
+	}
+
+	t.Setenv("PIXEL_TEST_A", "x")
+	t.Setenv("PIXEL_TEST_B", "y")
+	c, err = Parse([]byte(config))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AdminOrigin != "https://x.y" {
+		t.Errorf("set: admin_origin = %q", c.AdminOrigin)
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	const valid = "database: /d.db\nadmin_origin: https://a.example\n"
 	tests := map[string]struct {
