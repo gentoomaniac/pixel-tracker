@@ -17,6 +17,7 @@ import (
 	"github.com/gentoomaniac/pixel-tracker/pkg/config"
 	"github.com/gentoomaniac/pixel-tracker/pkg/geo"
 	"github.com/gentoomaniac/pixel-tracker/pkg/logging"
+	"github.com/gentoomaniac/pixel-tracker/pkg/metrics"
 	"github.com/gentoomaniac/pixel-tracker/pkg/pixel"
 	"github.com/gentoomaniac/pixel-tracker/pkg/sites"
 	"github.com/gentoomaniac/pixel-tracker/pkg/store"
@@ -58,7 +59,22 @@ func (c *serveCmd) Run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	countries := geo.Open(cfg.GeoIPDatabase)
+	defer countries.Close()
+	countriesStopped := make(chan struct{})
+	go func() {
+		countries.Run(ctx)
+		close(countriesStopped)
+	}()
+	// Deferred after Close, so it runs first: the refresher must stop before the database closes.
+	defer func() {
+		stop()
+		<-countriesStopped
+	}()
+
+	recorder := metrics.New(countries.BuildEpoch)
 	registry := sites.New(db, net.DefaultResolver)
+	registry.OnReload = recorder.Sync
 	if err := registry.Reload(ctx); err != nil {
 		return err
 	}
@@ -73,25 +89,11 @@ func (c *serveCmd) Run() error {
 		<-registryStopped
 	}()
 
-	countries := geo.Open(cfg.GeoIPDatabase)
-	defer countries.Close()
-	countriesStopped := make(chan struct{})
-	go func() {
-		countries.Run(ctx)
-		close(countriesStopped)
-	}()
-	// Deferred after Close, so it runs first: the refresher must stop before the database closes.
-	defer func() {
-		stop()
-		<-countriesStopped
-	}()
-
-	// TODO(metrics task): replace the placeholder recorder.
 	public := pixel.NewServer(cfg.PublicListen, &pixel.Handler{
 		Sites:          registry,
 		TrustedProxies: cfg.TrustedProxies,
 		Country:        countries.Country,
-		Recorder:       discardRecorder{},
+		Recorder:       recorder,
 	})
 
 	serveErr := make(chan error, 1)
@@ -114,12 +116,6 @@ func (c *serveCmd) Run() error {
 	}
 	return nil
 }
-
-// discardRecorder is a placeholder until the metrics exist.
-type discardRecorder struct{}
-
-func (discardRecorder) Hit(string, string)     {}
-func (discardRecorder) Ignored(string, string) {}
 
 func main() {
 	ctx := kong.Parse(&cli, kong.UsageOnError(), kong.Vars{

@@ -30,6 +30,25 @@ func (f *fakeResolver) LookupNetIP(_ context.Context, _, host string) ([]netip.A
 	return f.addrs[host], nil
 }
 
+func TestOnReloadGetsTheStoredSitesAfterEverySuccessfulReload(t *testing.T) {
+	source := &fakeSource{sites: []store.Site{{ID: "aaa", Slug: "one"}}}
+	registry := New(source, &fakeResolver{})
+	var seen [][]store.Site
+	registry.OnReload = func(stored []store.Site) { seen = append(seen, stored) }
+
+	if err := registry.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	source.err = errors.New("db down")
+	if err := registry.Reload(context.Background()); err == nil {
+		t.Fatal("Reload succeeded with a failing source")
+	}
+
+	if len(seen) != 1 || len(seen[0]) != 1 || seen[0][0].Slug != "one" {
+		t.Errorf("OnReload calls = %+v, want one call with site one", seen)
+	}
+}
+
 func TestReloadAndLookup(t *testing.T) {
 	source := &fakeSource{sites: []store.Site{{ID: "aaa", Slug: "one", Enabled: true}}}
 	registry := New(source, &fakeResolver{})

@@ -66,6 +66,10 @@ type Registry struct {
 	source   Source
 	resolver Resolver
 
+	// OnReload, if set before the first Reload, is called with the stored sites after every
+	// successful Reload, e.g. to keep the metrics in line with the configured sites.
+	OnReload func([]store.Site)
+
 	reloadMu sync.Mutex // serialises Reload; readers use current only
 	current  atomic.Pointer[snapshot]
 }
@@ -124,6 +128,9 @@ func (r *Registry) Reload(ctx context.Context) error {
 	}
 
 	r.current.Store(next)
+	if r.OnReload != nil {
+		r.OnReload(storedSites)
+	}
 	return nil
 }
 
