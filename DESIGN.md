@@ -118,8 +118,11 @@ The tracker doesn't aggregate; Prometheus keeps the time series (user, 2026-12-1
 DB-IP "IP to Country Lite" (mmdb, CC BY 4.0, monthly, no account), read with
 `github.com/oschwald/maxminddb-golang/v2` (`country.iso_code`). Path from config; reloaded when
 the file's mtime changes (checked every few minutes), so the deployment can replace it monthly
-without a restart. The attribution "IP Geolocation by DB-IP" goes into the admin UI footer and
-the README. MaxMind GeoLite2-Country works with the same code if ever preferred (needs a key).
+without a restart (replace it by rename, not in place, since the reader maps the file). A
+missing or unreadable file at startup is logged and the tracker starts anyway, counting every
+hit as `unknown` until the file appears. The attribution "IP Geolocation by DB-IP" goes into
+the admin UI footer and the README. MaxMind GeoLite2-Country works with the same code if ever
+preferred (needs a key).
 
 ## Storage
 

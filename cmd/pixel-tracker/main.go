@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -16,6 +15,7 @@ import (
 
 	gocli "github.com/gentoomaniac/pixel-tracker/pkg/cli"
 	"github.com/gentoomaniac/pixel-tracker/pkg/config"
+	"github.com/gentoomaniac/pixel-tracker/pkg/geo"
 	"github.com/gentoomaniac/pixel-tracker/pkg/logging"
 	"github.com/gentoomaniac/pixel-tracker/pkg/pixel"
 	"github.com/gentoomaniac/pixel-tracker/pkg/sites"
@@ -73,11 +73,24 @@ func (c *serveCmd) Run() error {
 		<-registryStopped
 	}()
 
-	// TODO(geo, metrics tasks): replace the placeholder country lookup and recorder.
+	countries := geo.Open(cfg.GeoIPDatabase)
+	defer countries.Close()
+	countriesStopped := make(chan struct{})
+	go func() {
+		countries.Run(ctx)
+		close(countriesStopped)
+	}()
+	// Deferred after Close, so it runs first: the refresher must stop before the database closes.
+	defer func() {
+		stop()
+		<-countriesStopped
+	}()
+
+	// TODO(metrics task): replace the placeholder recorder.
 	public := pixel.NewServer(cfg.PublicListen, &pixel.Handler{
 		Sites:          registry,
 		TrustedProxies: cfg.TrustedProxies,
-		Country:        func(netip.Addr) string { return "unknown" },
+		Country:        countries.Country,
 		Recorder:       discardRecorder{},
 	})
 
