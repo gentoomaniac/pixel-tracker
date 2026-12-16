@@ -60,10 +60,15 @@ The public side must reveal nothing but the pixel (user, 2026-12-15):
    (site label `unknown` for unknown IDs, so random IDs can't create series) and stop.
 3. Client IP: the TCP peer, or, if the peer is in `trusted_proxies` (config, CIDRs), the
    right-most `X-Forwarded-For` entry that isn't a trusted proxy.
+   A malformed entry, or a chain of only trusted proxies, falls back to the peer.
 4. Filters, per site settings: `Referer` host must be in the site's allowed hosts (if any are
    set; a missing Referer is accepted unless `require_referer`), bots by User-Agent
    (unless `count_bots`), `DNT: 1` / `Sec-GPC: 1` (if `respect_dnt`). Filtered requests count as
    `pixel_ignored_total{reason="referer"|"bot"|"dnt"}`.
+   The Referer is matched by host only (case-insensitive, no path, port or subdomain matching);
+   a Referer that doesn't parse counts as a mismatch. A bot is a User-Agent that is empty or
+   contains one of a short list of lower-case markers (bot, crawl, spider, slurp, headless,
+   curl, wget, python-requests, go-http-client).
    Exclusions (per site, see below): a client IP that matches one counts as
    `pixel_ignored_total{reason="excluded"}`.
 5. Country: ISO 3166 alpha-2 from the geo database; `unknown` when there's no match, `private`
