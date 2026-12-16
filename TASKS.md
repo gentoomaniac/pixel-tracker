@@ -3,25 +3,21 @@
 The design is in DESIGN.md. Each task is one or a few atomic commits with tests; `gofumpt`,
 `go vet`, `go test -race ./...` pass on every commit (the CI in `.github/workflows` runs the same).
 
-1. **Pixel handler:** public listener, 43-byte GIF, headers, client IP with trusted proxies,
-   site lookup by ID, referer/bot/DNT filters, exclusions (CIDRs and resolved hostnames), the hardening list in DESIGN.md
-   ("Exposing only the pixel"). Table tests with `httptest`, including that every other path
-   and method is a bare 404.
-2. **Geo lookup:** mmdb reader, `unknown`/`private` handling, reload on mtime change. Test with
+1. **Geo lookup:** mmdb reader, `unknown`/`private` handling, reload on mtime change. Test with
    MaxMind's test data (`GeoIP2-Country-Test.mmdb` from github.com/maxmind/MaxMind-DB, which has
    the same `country.iso_code` layout as DB-IP).
-3. **Metrics:** all metrics from DESIGN.md, counters at 0 for configured sites, a test that
+2. **Metrics:** all metrics from DESIGN.md, counters at 0 for configured sites, a test that
    no metric, log line or file ever carries the client IP or a header value.
-4. **Admin UI:** admin listener with `/metrics`, password set on first visit and login
+3. **Admin UI:** admin listener with `/metrics`, password set on first visit and login
    (DESIGN.md "Admin UI"), `reset-password` subcommand, site list/create/edit/reset/delete,
    global Origin check on every POST, embed snippet, DB-IP attribution. `httptest` tests for
    each form and the CSRF check.
-5. **Release:** README (config, embed snippet, metrics, privacy, a suggested note for the sites), example `config.yaml`, push to
+4. **Release:** README (config, embed snippet, metrics, privacy, a suggested note for the sites), example `config.yaml`, push to
    GitHub (the user creates the repo), tag `v0.1.0` so the workflow builds the image.
-6. **Puppet (in ~/git/puppet, done by another session):** role
+5. **Puppet (in ~/git/puppet, done by another session):** role
    with `docker::run`, Traefik routers (public pixel, LAN-only admin), mmdb download timer,
    scrape job, DNS in dnsdata `zones/*.db`.
-7. **Grafana (in ~/git/puppet/scripts/grafana-dashboards, done by another session):** dashboard in code as described in
+6. **Grafana (in ~/git/puppet/scripts/grafana-dashboards, done by another session):** dashboard in code as described in
    DESIGN.md.
 
 ## Later
