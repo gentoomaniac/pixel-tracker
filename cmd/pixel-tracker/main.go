@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -38,6 +39,18 @@ var cli struct {
 	Version gocli.VersionFlag `short:"V" help:"Display version."`
 
 	Serve serveCmd `cmd:"" default:"withargs" help:"Run the pixel tracker."`
+	GenID genIDCmd `cmd:"" name:"gen-id" help:"Print a new random site ID for the config file."`
+}
+
+type genIDCmd struct{}
+
+func (genIDCmd) Run() error {
+	id, err := config.NewSiteID()
+	if err != nil {
+		return err
+	}
+	fmt.Println(id)
+	return nil
 }
 
 type serveCmd struct {
