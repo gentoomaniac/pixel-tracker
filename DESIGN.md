@@ -64,10 +64,22 @@ The public side must reveal nothing but the pixel (user, 2026-12-15):
    set; a missing Referer is accepted unless `require_referer`), bots by User-Agent
    (unless `count_bots`), `DNT: 1` / `Sec-GPC: 1` (if `respect_dnt`). Filtered requests count as
    `pixel_ignored_total{reason="referer"|"bot"|"dnt"}`.
+   Exclusions (per site, see below): a client IP that matches one counts as
+   `pixel_ignored_total{reason="excluded"}`.
 5. Country: ISO 3166 alpha-2 from the geo database; `unknown` when there's no match, `private`
    for private/loopback addresses.
 6. Increment `pixel_hits_total{site, country}`. The IP and headers go out of scope with the
    request; nothing about the visitor is kept.
+
+## Exclusions
+
+Per site, so the owner's own page views don't count (user, 2026-12-16). Only the client IP can
+identify the owner, since the pixel sets no cookies. Each site has a list of entries, each
+either a CIDR (`10.1.1.0/24`, a single address) or a hostname (`vpn.gentoomaniac.net`, for the
+dynamic home IP). Hostnames are resolved (A and AAAA) on every site change and every 5 minutes
+in the background; the pixel path only matches against the resolved in-memory prefixes. A
+failed lookup keeps the last good addresses and is logged with the hostname only. The entries
+are the admin's own input, not visitor data.
 
 ## Privacy
 
@@ -108,7 +120,9 @@ the README. MaxMind GeoLite2-Country works with the same code if ever preferred 
 
 SQLite via `modernc.org/sqlite` (no CGO, keeps the `scratch` image), file in `/data`.
 
-- `sites(id PK, slug UNIQUE, name, allowed_hosts, enabled, require_referer, count_bots, respect_dnt, created_at)`
+- `sites(id PK, slug UNIQUE, name, allowed_hosts, exclusions, enabled, require_referer, count_bots, respect_dnt, created_at)`
+  (`allowed_hosts` and `exclusions` as newline-separated text)
+- `settings(key PK, value)`: the admin password hash
 
 Only the admin UI writes; the pixel path reads the sites from an in-memory copy that is
 refreshed on every admin change, so a hit never touches the database.
@@ -121,15 +135,25 @@ Server-rendered `html/template`, embedded with `embed.FS`, no JavaScript needed.
 
 - Site list with the hits since start, and the embed snippet.
 - Create site: slug, name, allowed hosts; the random ID is generated (both immutable).
-- Edit: name, allowed hosts, enabled, require_referer, count_bots, respect_dnt.
+- Edit: name, allowed hosts, exclusions, enabled, require_referer, count_bots, respect_dnt.
 - Reset site: zeroes its in-process counters.
   Prometheus keeps the history; deleting it needs the Prometheus admin API and is out of scope.
 - Delete site (with confirmation): removes it and its series.
 
-No login of its own: access is limited by the Traefik allowlist, optionally Authelia in front
-(**open**). Because there's no login, every state change is a POST that checks the `Origin`
-header against the admin host, so a page on the internet can't make the admin's browser change
-settings (CSRF).
+Access (user, 2026-12-16): the Traefik LAN allowlist (no Authelia for now) plus one admin
+password, single user.
+
+- The first visit to the admin UI, while no password is stored, asks to set it; after that a
+  login form. The password is stored as a bcrypt hash in a `settings` table. Lost password:
+  `pixel-tracker reset-password` (CLI subcommand) clears it, so the next visit sets a new one.
+- Session: a random 32-byte token in a cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, no
+  `Domain`, so only the admin host gets it), kept in memory with a 12 h lifetime; a restart
+  logs out. This cookie is the admin's, on the admin listener only; the pixel never sets one.
+- Login attempts are slowed (a fixed delay after a wrong password) to make guessing slow.
+- Every state change, login included, is a POST that also checks the `Origin` header against
+  `admin_origin`, so a page on the internet can't make the admin's browser change settings
+  (CSRF).
+- `/metrics` and `/healthz` stay without login, for Prometheus and the container health check.
 
 ## Configuration (file, like the other exporters)
 
@@ -196,8 +220,10 @@ don't see the internal srv names.
    internet-facing service. The home IP is dynamic (`vpn.gentoomaniac.net` is kept current by
    clouddns-update on infra-b1), so `pixel` can be a CNAME to it in Cloud DNS. Host: a new VM of
    its own in the DMZ, VLAN 107 (user, 2026-12-15), see "Network isolation".
-2. Authelia in front of the admin UI, or the LAN allowlist alone? (The user said LAN only;
-   Authelia would be on top.)
+2. Authelia: not for now, the LAN allowlist plus the admin password (user, 2026-12-16).
+
+2026-12-16: the VM is in the DMZ and Terraform is done; Puppet and reverse DNS are handled in
+~/git/puppet by another session.
 
 Decided 2026-12-15: fixed URL with the site ID in the pixel path; page views per country only,
 no unique visitors and nothing about the visitor kept; admin and pixel on separate ports, admin
