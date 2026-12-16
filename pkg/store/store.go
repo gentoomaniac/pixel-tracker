@@ -8,16 +8,21 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/gentoomaniac/pixel-tracker/pkg/config"
 )
 
 var (
 	ErrNotFound  = errors.New("not found")
 	ErrSlugTaken = errors.New("slug already in use")
+
+	slugPattern = regexp.MustCompile(`^[a-z0-9-]+$`)
 )
 
 // migrations run in order; the number applied is kept in PRAGMA user_version.
@@ -219,12 +224,12 @@ func validateEditable(site Site) error {
 		return errors.New("name must not be empty")
 	}
 	for _, host := range site.AllowedHosts {
-		if err := ValidateHostname(host); err != nil {
+		if err := config.ValidateHostname(host); err != nil {
 			return fmt.Errorf("allowed host: %w", err)
 		}
 	}
 	for _, entry := range site.Exclusions {
-		if err := ValidateExclusion(entry); err != nil {
+		if err := config.ValidateExclusion(entry); err != nil {
 			return fmt.Errorf("exclusion: %w", err)
 		}
 	}

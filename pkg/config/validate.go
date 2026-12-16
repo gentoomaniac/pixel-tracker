@@ -1,4 +1,4 @@
-package store
+package config
 
 import (
 	"fmt"
@@ -8,6 +8,7 @@ import (
 
 var (
 	slugPattern = regexp.MustCompile(`^[a-z0-9-]+$`)
+	idPattern   = regexp.MustCompile(`^[a-z2-7]{12}$`)
 	// numericLastLabel catches mistyped IPs such as 300.1.1.1, which look like names.
 	numericLastLabel = regexp.MustCompile(`(^|\.)[0-9]+$`)
 	hostnamePattern  = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
