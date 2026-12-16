@@ -149,7 +149,7 @@ trusted_proxies: ["172.16.0.0/12"]   # Traefik's Docker network
 sites:
   - slug: blog                        # Prometheus `site` label
     id: 7k2m5q4x6c3w                  # from `pixel-tracker gen-id`, never change it
-    name: Blog
+    name: Blog                        # optional, defaults to the slug
     allowed_hosts: [blog.example.org] # optional; empty accepts any Referer
     exclusions:                       # optional; CIDRs, addresses or hostnames
       - vpn.gentoomaniac.net
