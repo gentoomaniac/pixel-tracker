@@ -126,7 +126,10 @@ preferred (needs a key).
 
 ## Storage
 
-SQLite via `modernc.org/sqlite` (no CGO, keeps the `scratch` image), file in `/data`.
+SQLite via `modernc.org/sqlite` (no CGO, keeps the `scratch` image), file in `/data`. Postgres
+was considered and dropped (user, 2026-12-16): the database only holds a few site rows and the
+password hash, hits never touch it, and SQLite is fewer moving parts (no extra container,
+credentials or backups of its own).
 
 - `sites(id PK, slug UNIQUE, name, allowed_hosts, exclusions, enabled, require_referer, count_bots, respect_dnt, created_at)`
   (`allowed_hosts` and `exclusions` as newline-separated text)
