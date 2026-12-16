@@ -5,6 +5,7 @@ go 1.26
 require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/rs/zerolog v1.35.1
+	gopkg.in/yaml.v2 v2.4.0
 )
 
 require (
