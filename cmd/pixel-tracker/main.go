@@ -14,6 +14,7 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/rs/zerolog/log"
 
+	"github.com/gentoomaniac/pixel-tracker/pkg/admin"
 	gocli "github.com/gentoomaniac/pixel-tracker/pkg/cli"
 	"github.com/gentoomaniac/pixel-tracker/pkg/config"
 	"github.com/gentoomaniac/pixel-tracker/pkg/geo"
@@ -95,25 +96,34 @@ func (c *serveCmd) Run() error {
 		Recorder:       recorder,
 	})
 
-	serveErr := make(chan error, 1)
-	go func() { serveErr <- public.ListenAndServe() }()
+	adminServer := admin.NewServer(cfg.AdminListen, recorder.Handler())
+
+	servers := []*http.Server{public, adminServer}
+	serveErr := make(chan error, len(servers))
+	for _, server := range servers {
+		go func() { serveErr <- server.ListenAndServe() }()
+	}
 	log.Info().
 		Str("public_listen", cfg.PublicListen).
+		Str("admin_listen", cfg.AdminListen).
 		Int("sites", len(cfg.Sites)).
 		Msg("pixel-tracker started")
 
+	// Whichever listener fails or whichever signal arrives first, both are shut down.
+	var result error
 	select {
-	case err := <-serveErr:
-		return err
+	case result = <-serveErr:
 	case <-ctx.Done():
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := public.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	for _, server := range servers {
+		if err := server.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			result = errors.Join(result, err)
+		}
 	}
-	return nil
+	return result
 }
 
 func main() {
