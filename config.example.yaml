@@ -1,0 +1,22 @@
+# pixel-tracker config. Values may use ${env:NAME} or ${env:NAME:-default}.
+# A config change takes effect on a restart.
+
+public_listen: ":8080"   # the pixel, the only thing to expose to the internet
+admin_listen: ":8081"    # /metrics and /healthz, LAN only
+geoip_database: /data/dbip-country-lite.mmdb
+trusted_proxies:         # peers whose X-Forwarded-For is trusted (CIDRs)
+  - 172.16.0.0/12
+
+sites:
+  - slug: blog                  # Prometheus `site` label: a-z, 0-9, -
+    id: 7k2m5q4x6c3w            # from `pixel-tracker gen-id`; never change it once embedded
+    name: Blog                  # optional, defaults to the slug
+    allowed_hosts:              # optional; Referer host must match, empty accepts any
+      - blog.example.org
+    exclusions:                 # optional; your own traffic: CIDRs, addresses or hostnames
+      - home.example.org
+      - 192.0.2.0/24
+    enabled: true               # default true
+    require_referer: false      # drop requests without a Referer
+    count_bots: false           # count User-Agents that look like bots
+    respect_dnt: false          # drop requests with DNT: 1 or Sec-GPC: 1

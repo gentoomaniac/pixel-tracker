@@ -114,3 +114,13 @@ func TestLoadMissingFile(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestExampleConfigLoads(t *testing.T) {
+	cfg, err := Load("../../config.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Sites) == 0 {
+		t.Error("example config has no sites")
+	}
+}

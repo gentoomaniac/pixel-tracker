@@ -3,8 +3,8 @@
 The design is in DESIGN.md. Each task is one or a few atomic commits with tests; `gofumpt`,
 `go vet`, `go test -race ./...` pass on every commit (the CI in `.github/workflows` runs the same).
 
-1. **Release:** README (config, embed snippet, metrics, privacy, a suggested note for the sites), example `config.yaml`, push to
-   GitHub (the user creates the repo), tag `v0.1.0` so the workflow builds the image.
+1. **Release:** push to GitHub (the user creates the repo), tag `v0.1.0` so the workflow builds
+   the image.
 2. **Puppet (in ~/git/puppet, done by another session):** role
    with `docker::run`, Traefik routers (public pixel, LAN-only admin), mmdb download timer,
    scrape job, DNS in dnsdata `zones/*.db`.
