@@ -3,10 +3,9 @@
 The design is in DESIGN.md. Each task is one or a few atomic commits with tests; `gofumpt`,
 `go vet`, `go test -race ./...` pass on every commit (the CI in `.github/workflows` runs the same).
 
-1. **Admin UI:** admin listener with `/metrics`, password set on first visit and login
-   (DESIGN.md "Admin UI"), `reset-password` subcommand, site list/create/edit/reset/delete,
-   global Origin check on every POST, embed snippet, DB-IP attribution. `httptest` tests for
-   each form and the CSRF check.
+1. **Sites from the config file** (DESIGN.md "Sites in the config file"): `sites` in the config
+   with validation, `gen-id` subcommand, remove `pkg/store` and SQLite, admin listener with
+   `/metrics` and `/healthz` only.
 2. **Release:** README (config, embed snippet, metrics, privacy, a suggested note for the sites), example `config.yaml`, push to
    GitHub (the user creates the repo), tag `v0.1.0` so the workflow builds the image.
 3. **Puppet (in ~/git/puppet, done by another session):** role

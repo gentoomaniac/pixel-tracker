@@ -1,7 +1,7 @@
 # pixel-tracker design
 
 A 1x1 pixel for statically hosted websites. It counts page views per site and country, exports
-them to Prometheus, and has a small admin UI to manage sites. No cookies, no JavaScript, no
+them to Prometheus. The sites are defined in the config file. No cookies, no JavaScript, no
 visitor identification: each request is turned into a country and then forgotten.
 
 Started 2026-12-15. Decisions marked **open** still need the user's answer.
@@ -15,19 +15,19 @@ One fixed URL for every site; only the site ID in the path differs (user, 2026-1
      style="position:absolute" referrerpolicy="strict-origin-when-cross-origin">
 ```
 
-`<id>` is random and opaque (e.g. 12 base32 characters), generated when the site is created, so
-the public URL reveals nothing about which sites exist and IDs can't be guessed. Each site also
-has a readable slug (lower-case letters, digits, `-`) used in the admin UI and as the Prometheus
-`site` label, which only the LAN sees. The admin UI shows the snippet for each site.
+`<id>` is random and opaque (12 lower-case base32 characters), made once with
+`pixel-tracker gen-id` and written into the config, so the public URL reveals nothing about
+which sites exist and IDs can't be guessed. Each site also has a readable slug (lower-case
+letters, digits, `-`) used as the Prometheus `site` label, which only the LAN sees.
 
 ## Listeners
 
 | Listener | Paths | Exposure |
 |---|---|---|
 | public, `:8080` | `GET`/`HEAD /p/{id}.gif` only | internet, through Traefik |
-| admin, `:8081` | `/` (admin UI), `/metrics`, `/healthz` | LAN only (Traefik allowlist `homelab::trusted_ranges`) |
+| admin, `:8081` | `/metrics`, `/healthz` | LAN only (Traefik allowlist `homelab::trusted_ranges`) |
 
-Two listeners so a Traefik misroute can never put the admin UI or metrics on the internet.
+Two listeners so a Traefik misroute can never put the metrics on the internet.
 
 ## Exposing only the pixel
 
@@ -35,7 +35,7 @@ The public side must reveal nothing but the pixel (user, 2026-12-15):
 
 - Traefik: the pixel router is the only router on a public entrypoint; the admin router is on
   the internal entrypoint only, plus the LAN allowlist. A wrong allowlist then still can't
-  publish the admin UI.
+  publish the metrics.
 - The public mux has exactly one route, `GET`/`HEAD /p/{id}.gif`. Anything else is a bare `404`
   with an empty body. Health check and metrics are on the admin port only.
 - No `Server`, version or framework headers, no error text, no redirects. Query strings are
@@ -46,10 +46,7 @@ The public side must reveal nothing but the pixel (user, 2026-12-15):
 - `ReadHeaderTimeout` of a few seconds, a small `MaxHeaderBytes` (e.g. 8 KiB), short
   write and idle timeouts.
 - Container: `scratch`, non-root user, read-only root filesystem, all capabilities dropped,
-  only `/data` writable.
-- Optional, stronger: the same binary with `serve-pixel` and `serve-admin` subcommands, run as
-  two containers sharing the SQLite file, so the public container doesn't run the admin code at
-  all (the pixel side then needs its own internal metrics port). Not planned for v0.1.
+  nothing writable; the config file and the geo database are mounted read-only.
 
 ## Pixel request
 
@@ -81,10 +78,10 @@ The public side must reveal nothing but the pixel (user, 2026-12-15):
 Per site, so the owner's own page views don't count (user, 2026-12-16). Only the client IP can
 identify the owner, since the pixel sets no cookies. Each site has a list of entries, each
 either a CIDR (`10.1.1.0/24`, a single address) or a hostname (`vpn.gentoomaniac.net`, for the
-dynamic home IP). Hostnames are resolved (A and AAAA) on every site change and every 5 minutes
-in the background; the pixel path only matches against the resolved in-memory prefixes. A
+dynamic home IP). Hostnames are resolved (A and AAAA) at startup and every 5 minutes in the
+background; the pixel path only matches against the resolved in-memory prefixes. A
 failed lookup keeps the last good addresses and is logged with the hostname only. The entries
-are the admin's own input, not visitor data.
+are the owner's own config, not visitor data.
 
 ## Privacy
 
@@ -110,7 +107,7 @@ most likely still be personal data under GDPR (pseudonymised), so the tracker do
 
 Cardinality is bounded: `site` only takes configured slugs (plus `unknown`), `country` only ISO
 codes plus `unknown`/`private`. The ignored counters start at 0 for every configured site and
-reason (re-created after each site reload); hit counters appear with the first hit per country.
+reason; hit counters appear with the first hit per country.
 
 The tracker doesn't aggregate; Prometheus keeps the time series (user, 2026-12-15).
 
@@ -122,74 +119,59 @@ the file's mtime changes (checked every few minutes), so the deployment can repl
 without a restart (replace it by rename, not in place, since the reader maps the file). A
 missing or unreadable file at startup is logged and the tracker starts anyway, counting every
 hit as `unknown` until the file appears. The attribution "IP Geolocation by DB-IP" goes into
-the admin UI footer and the README. MaxMind GeoLite2-Country works with the same code if ever
+the README. MaxMind GeoLite2-Country works with the same code if ever
 preferred (needs a key).
 
-## Storage
+## Sites in the config file (user, 2026-12-16)
 
-SQLite via `modernc.org/sqlite` (no CGO, keeps the `scratch` image), file in `/data`. Postgres
-was considered and dropped (user, 2026-12-16): the database only holds a few site rows and the
-password hash, hits never touch it, and SQLite is fewer moving parts (no extra container,
-credentials or backups of its own).
+No admin UI and no database: the sites are part of the config file, managed by Puppet. This
+replaced the planned admin UI with its first-visit password and the SQLite store (and the
+Postgres question before it): with the sites in the config, nothing is left to store, so there
+is no database file, no migrations and nothing to back up.
 
-- `sites(id PK, slug UNIQUE, name, allowed_hosts, exclusions, enabled, require_referer, count_bots, respect_dnt, created_at)`
-  (`allowed_hosts` and `exclusions` as newline-separated text)
-- `settings(key PK, value)`: the admin password hash
+- The sites are read at startup; the pixel path matches against the in-memory copy.
+- A config change takes effect on a restart (Puppet restarts the container when the file
+  changes). Counters reset then; Prometheus handles counter resets. A removed site's series
+  disappear with the restart.
+- The config is validated as a whole at startup: unique slugs and IDs, ID format, hostnames,
+  exclusion entries. An invalid config refuses to start, so a typo can't silently drop a site.
+- `pixel-tracker gen-id` prints a new random site ID.
 
-Only the admin UI writes; the pixel path reads the sites from an in-memory copy that is
-refreshed on every admin change, so a hit never touches the database.
-
-Counters themselves are not persisted: Prometheus handles counter resets on restart.
-
-## Admin UI
-
-Server-rendered `html/template`, embedded with `embed.FS`, no JavaScript needed.
-
-- Site list with the hits since start, and the embed snippet.
-- Create site: slug, name, allowed hosts; the random ID is generated (both immutable).
-- Edit: name, allowed hosts, exclusions, enabled, require_referer, count_bots, respect_dnt.
-- Reset site: zeroes its in-process counters.
-  Prometheus keeps the history; deleting it needs the Prometheus admin API and is out of scope.
-- Delete site (with confirmation): removes it and its series.
-
-Access (user, 2026-12-16): the Traefik LAN allowlist (no Authelia for now) plus one admin
-password, single user.
-
-- The first visit to the admin UI, while no password is stored, asks to set it; after that a
-  login form. The password is stored as a bcrypt hash in a `settings` table. Lost password:
-  `pixel-tracker reset-password` (CLI subcommand) clears it, so the next visit sets a new one.
-- Session: a random 32-byte token in a cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, no
-  `Domain`, so only the admin host gets it), kept in memory with a 12 h lifetime; a restart
-  logs out. This cookie is the admin's, on the admin listener only; the pixel never sets one.
-- Login attempts are slowed (a fixed delay after a wrong password) to make guessing slow.
-- Every state change, login included, is a POST that also checks the `Origin` header against
-  `admin_origin`, so a page on the internet can't make the admin's browser change settings
-  (CSRF).
-- `/metrics` and `/healthz` stay without login, for Prometheus and the container health check.
+Counters are not persisted: Prometheus keeps the history.
 
 ## Configuration (file, like the other exporters)
 
 ```yaml
 public_listen: ":8080"
 admin_listen: ":8081"
-database: /data/pixel-tracker.db
 geoip_database: /data/dbip-country-lite.mmdb
 trusted_proxies: ["172.16.0.0/12"]   # Traefik's Docker network
-admin_origin: https://pixel-admin.srv.gentoomaniac.net
+sites:
+  - slug: blog                        # Prometheus `site` label
+    id: 7k2m9q4x8c3w                  # from `pixel-tracker gen-id`, never change it
+    name: Blog
+    allowed_hosts: [blog.example.org] # optional; empty accepts any Referer
+    exclusions:                       # optional; CIDRs, addresses or hostnames
+      - vpn.gentoomaniac.net
+      - 10.1.1.0/24
+    enabled: true                     # default true
+    require_referer: false
+    count_bots: false
+    respect_dnt: false
 ```
 
 ## Deployment (puppet repo, not here)
 
 - Image `ghcr.io/gentoomaniac/pixel-tracker:vX.Y.Z-amd64` from the goreleaser release workflow.
-- Puppet role: `docker::run`, `/srv/pixel-tracker` for data, a monthly timer that downloads the
-  DB-IP mmdb, Traefik labels for both routers (the pixel router with a `rateLimit` middleware
+- Puppet role: `docker::run`, the config file from Hiera (restart on change), a monthly timer
+  that downloads the DB-IP mmdb, Traefik labels for both routers (the pixel router with a `rateLimit` middleware
   and no client IPs in Traefik's access log), a Prometheus scrape job for `:8081/metrics`.
 - Grafana dashboard built in code in `scripts/grafana-dashboards` (like `truenas_dashboard.py`):
   variable `site` = `label_values(pixel_site_info, site)` (multi, all); geomap panel
   (location mode Lookup, gazetteer countries, ISO 2 codes) on
   `sum by (country) (increase(pixel_hits_total{site=~"$site"}[$__range]))`; time series of hits
   per site; stat panels for totals; table of top countries; ignored requests by reason.
-- Backups: the SQLite file holds the sites (IDs are embedded in pages); add it to a `backup::job`.
+- Backups: none needed; the config (with the site IDs that are embedded in pages) is in Puppet.
 
 ## Network isolation (decided 2026-12-15)
 
@@ -211,7 +193,7 @@ Firewall, everything not listed is blocked:
 | From | To | Ports | Why |
 |---|---|---|---|
 | Internet | VM | WAN 443 -> VM 8443 (port forward) | the pixel, Traefik's public entrypoint |
-| main LAN, WireGuard, Teleport | VM | 443, 22 | admin UI (internal entrypoint), SSH |
+| main LAN, WireGuard, Teleport | VM | 443, 22 | metrics and health (internal entrypoint), SSH |
 | sto-grafana-b1 (10.1.1.57) | VM | 9100 node, 9101 cAdvisor, 8080 Traefik metrics, 443 pixel admin `/metrics` | Prometheus |
 | VM | CoreDNS 10.1.1.52/53 | 53 TCP and UDP | DNS |
 | VM | Vault 10.1.1.59, arch repo 10.1.1.19 | 443 | secrets, homelab pacman repo |
@@ -232,7 +214,7 @@ don't see the internal srv names.
    internet-facing service. The home IP is dynamic (`vpn.gentoomaniac.net` is kept current by
    clouddns-update on infra-b1), so `pixel` can be a CNAME to it in Cloud DNS. Host: a new VM of
    its own in the DMZ, VLAN 107 (user, 2026-12-15), see "Network isolation".
-2. Authelia: not for now, the LAN allowlist plus the admin password (user, 2026-12-16).
+2. Authelia: not needed; there is no admin UI, the admin port only serves metrics and health.
 
 2026-12-16: the VM is in the DMZ and Terraform is done; Puppet and reverse DNS are handled in
 ~/git/puppet by another session.

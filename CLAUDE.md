@@ -7,7 +7,7 @@ decision; TASKS.md is the queue (a finished task is removed in its last commit).
 - Work in worktrees under `.claude/worktrees/<task>`, atomic commits, ff-only merge to `main`.
 - Checks on every commit: `gofumpt -l .` empty, `go vet ./...`, `go test -race ./...`.
 - Privacy is a feature: page views per country only. Never log, store or export a visitor's IP
-  or header value, never set cookies or visitor IDs on the pixel (unique visitors were dropped
-  on purpose, GDPR). The admin session cookie and the admin's own exclusion entries are fine.
+  or header value, never set cookies or visitor IDs (unique visitors were dropped
+  on purpose, GDPR). The owner's own exclusion entries in the config are fine.
 - No remote yet: the user creates the GitHub repo; push only when asked.
 - Deployment and the Grafana dashboard live in ~/git/puppet (its own rules apply there).
