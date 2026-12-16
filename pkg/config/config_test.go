@@ -9,13 +9,11 @@ import (
 )
 
 func TestParse(t *testing.T) {
-	t.Setenv("PIXEL_TEST_ORIGIN", "https://admin.example.org")
+	t.Setenv("PIXEL_TEST_GEO", "/data/geo.mmdb")
 
 	c, err := Parse([]byte(`
-database: /data/p.db
-geoip_database: /data/geo.mmdb
+geoip_database: ${env:PIXEL_TEST_GEO}
 trusted_proxies: ["172.16.0.0/12", "::1/128"]
-admin_origin: ${env:PIXEL_TEST_ORIGIN}
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -23,46 +21,49 @@ admin_origin: ${env:PIXEL_TEST_ORIGIN}
 	if c.PublicListen != ":8080" || c.AdminListen != ":8081" {
 		t.Errorf("listen defaults = %q, %q", c.PublicListen, c.AdminListen)
 	}
-	if c.AdminOrigin != "https://admin.example.org" {
-		t.Errorf("admin_origin = %q", c.AdminOrigin)
+	if c.GeoIPDatabase != "/data/geo.mmdb" {
+		t.Errorf("geoip_database = %q", c.GeoIPDatabase)
 	}
 	want := []netip.Prefix{netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("::1/128")}
 	if !slices.Equal(c.TrustedProxies, want) {
 		t.Errorf("trusted_proxies = %v, want %v", c.TrustedProxies, want)
 	}
+	if len(c.Sites) != 0 {
+		t.Errorf("sites = %v, want none", c.Sites)
+	}
 }
 
 func TestParseEnvDefault(t *testing.T) {
-	c, err := Parse([]byte("database: ${env:PIXEL_TEST_UNSET:-/data/p.db}\nadmin_origin: http://a:1\n"))
+	c, err := Parse([]byte("geoip_database: ${env:PIXEL_TEST_UNSET:-/data/geo.mmdb}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Database != "/data/p.db" {
-		t.Errorf("database = %q", c.Database)
+	if c.GeoIPDatabase != "/data/geo.mmdb" {
+		t.Errorf("geoip_database = %q", c.GeoIPDatabase)
 	}
 }
 
 func TestParseEnvInsideString(t *testing.T) {
-	t.Setenv("PIXEL_TEST_HOST", "admin.example.org")
+	t.Setenv("PIXEL_TEST_HOST", "10.0.0.1")
 
-	c, err := Parse([]byte("database: /d.db\nadmin_origin: https://${env:PIXEL_TEST_HOST}:${env:PIXEL_TEST_UNSET:-8081}\n"))
+	c, err := Parse([]byte("public_listen: ${env:PIXEL_TEST_HOST}:${env:PIXEL_TEST_UNSET:-8081}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.AdminOrigin != "https://admin.example.org:8081" {
-		t.Errorf("admin_origin = %q", c.AdminOrigin)
+	if c.PublicListen != "10.0.0.1:8081" {
+		t.Errorf("public_listen = %q", c.PublicListen)
 	}
 }
 
 func TestParseTwoEnvReferences(t *testing.T) {
-	const config = "database: /d.db\nadmin_origin: https://${env:PIXEL_TEST_A:-a}.${env:PIXEL_TEST_B:-b}\n"
+	const config = "public_listen: ${env:PIXEL_TEST_A:-a}.${env:PIXEL_TEST_B:-b}\n"
 
 	c, err := Parse([]byte(config))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.AdminOrigin != "https://a.b" {
-		t.Errorf("defaults: admin_origin = %q", c.AdminOrigin)
+	if c.PublicListen != "a.b" {
+		t.Errorf("defaults: public_listen = %q", c.PublicListen)
 	}
 
 	t.Setenv("PIXEL_TEST_A", "x")
@@ -71,24 +72,20 @@ func TestParseTwoEnvReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.AdminOrigin != "https://x.y" {
-		t.Errorf("set: admin_origin = %q", c.AdminOrigin)
+	if c.PublicListen != "x.y" {
+		t.Errorf("set: public_listen = %q", c.PublicListen)
 	}
 }
 
 func TestParseErrors(t *testing.T) {
-	const valid = "database: /d.db\nadmin_origin: https://a.example\n"
 	tests := map[string]struct {
 		content string
 		field   string
 	}{
-		"missing database":      {"admin_origin: https://a.example\n", "database"},
-		"missing admin_origin":  {"database: /d.db\n", "admin_origin"},
-		"origin without scheme": {"database: /d.db\nadmin_origin: a.example\n", "admin_origin"},
-		"origin with path":      {"database: /d.db\nadmin_origin: https://a.example/x\n", "admin_origin"},
-		"bad CIDR":              {valid + "trusted_proxies: [10.0.0.0/33]\n", "trusted_proxies"},
-		"bare IP":               {valid + "trusted_proxies: [10.0.0.1]\n", "trusted_proxies"},
-		"unknown field":         {valid + "databse: x\n", "databse"},
+		"bad CIDR":      {"trusted_proxies: [10.0.0.0/33]\n", "trusted_proxies"},
+		"bare IP":       {"trusted_proxies: [10.0.0.1]\n", "trusted_proxies"},
+		"unknown field": {"databse: x\n", "databse"},
+		"removed field": {"database: /d.db\n", "database"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -101,11 +98,11 @@ func TestParseErrors(t *testing.T) {
 }
 
 func TestParseReportsAllErrors(t *testing.T) {
-	_, err := Parse([]byte("trusted_proxies: [nope]\n"))
+	_, err := Parse([]byte("trusted_proxies: [nope]\nsites: [{slug: Bad, id: x}]\n"))
 	if err == nil {
 		t.Fatal("want error")
 	}
-	for _, field := range []string{"database", "admin_origin", "trusted_proxies"} {
+	for _, field := range []string{"trusted_proxies", "slug", "id"} {
 		if !strings.Contains(err.Error(), field) {
 			t.Errorf("error %q does not name %s", err, field)
 		}

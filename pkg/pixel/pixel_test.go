@@ -13,13 +13,9 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
+	"github.com/gentoomaniac/pixel-tracker/pkg/config"
 	"github.com/gentoomaniac/pixel-tracker/pkg/sites"
-	"github.com/gentoomaniac/pixel-tracker/pkg/store"
 )
-
-type fakeSource []store.Site
-
-func (f fakeSource) ListSites(context.Context) ([]store.Site, error) { return f, nil }
 
 type unusedResolver struct{}
 
@@ -37,7 +33,7 @@ func (r *recorder) Ignored(site, reason string) {
 
 func newHandler(t *testing.T) (*Handler, *recorder) {
 	t.Helper()
-	registry := sites.New(fakeSource{
+	registry := sites.New([]config.Site{
 		{ID: "open", Slug: "open-site", Enabled: true, CountBots: false},
 		{ID: "off", Slug: "off-site", Enabled: false},
 		{ID: "mine", Slug: "mine", Enabled: true, Exclusions: []string{"192.0.2.0/24"}},
@@ -46,9 +42,7 @@ func newHandler(t *testing.T) (*Handler, *recorder) {
 		{ID: "bots", Slug: "bots", Enabled: true, CountBots: true},
 		{ID: "dnt", Slug: "dnt", Enabled: true, RespectDNT: true},
 	}, unusedResolver{})
-	if err := registry.Reload(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	registry.Resolve(context.Background())
 	rec := &recorder{}
 	return &Handler{
 		Sites:          registry,

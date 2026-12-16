@@ -8,8 +8,6 @@ import (
 
 func TestParseSites(t *testing.T) {
 	c, err := Parse([]byte(`
-database: /d.db
-admin_origin: https://a.example
 sites:
   - slug: blog
     id: 7k2m5q4x6c3w
@@ -40,7 +38,7 @@ sites:
 }
 
 func TestParseSiteErrors(t *testing.T) {
-	const prefix = "database: /d.db\nadmin_origin: https://a.example\nsites:\n  - {slug: good, id: aaaaaaaaaaaa}\n"
+	const prefix = "sites:\n  - {slug: good, id: aaaaaaaaaaaa}\n"
 	tests := map[string]struct {
 		site string
 		want []string

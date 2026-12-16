@@ -20,7 +20,6 @@ import (
 	"github.com/gentoomaniac/pixel-tracker/pkg/metrics"
 	"github.com/gentoomaniac/pixel-tracker/pkg/pixel"
 	"github.com/gentoomaniac/pixel-tracker/pkg/sites"
-	"github.com/gentoomaniac/pixel-tracker/pkg/store"
 )
 
 var (
@@ -50,11 +49,9 @@ func (c *serveCmd) Run() error {
 	if err != nil {
 		return err
 	}
-	db, err := store.Open(cfg.Database)
-	if err != nil {
-		return err
+	if len(cfg.Sites) == 0 {
+		log.Warn().Msg("no sites configured, every pixel request will be ignored")
 	}
-	defer db.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -66,28 +63,17 @@ func (c *serveCmd) Run() error {
 		countries.Run(ctx)
 		close(countriesStopped)
 	}()
-	// Deferred after Close, so it runs first: the refresher must stop before the database closes.
+	// Deferred after Close, so it runs first: the refresher must stop before the geo database closes.
 	defer func() {
 		stop()
 		<-countriesStopped
 	}()
 
 	recorder := metrics.New(countries.BuildEpoch)
-	registry := sites.New(db, net.DefaultResolver)
-	registry.OnReload = recorder.Sync
-	if err := registry.Reload(ctx); err != nil {
-		return err
-	}
-	registryStopped := make(chan struct{})
-	go func() {
-		registry.Run(ctx)
-		close(registryStopped)
-	}()
-	// Deferred after db.Close, so it runs first: the refresher must stop before the store closes.
-	defer func() {
-		stop()
-		<-registryStopped
-	}()
+	recorder.RegisterSites(cfg.Sites)
+	registry := sites.New(cfg.Sites, net.DefaultResolver)
+	registry.Resolve(ctx)
+	go registry.Run(ctx)
 
 	public := pixel.NewServer(cfg.PublicListen, &pixel.Handler{
 		Sites:          registry,
@@ -100,7 +86,7 @@ func (c *serveCmd) Run() error {
 	go func() { serveErr <- public.ListenAndServe() }()
 	log.Info().
 		Str("public_listen", cfg.PublicListen).
-		Str("database", cfg.Database).
+		Int("sites", len(cfg.Sites)).
 		Msg("pixel-tracker started")
 
 	select {

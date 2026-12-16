@@ -12,14 +12,10 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
+	"github.com/gentoomaniac/pixel-tracker/pkg/config"
 	"github.com/gentoomaniac/pixel-tracker/pkg/pixel"
 	"github.com/gentoomaniac/pixel-tracker/pkg/sites"
-	"github.com/gentoomaniac/pixel-tracker/pkg/store"
 )
-
-type storedSites []store.Site
-
-func (s storedSites) ListSites(context.Context) ([]store.Site, error) { return s, nil }
 
 type noResolver struct{}
 
@@ -35,16 +31,14 @@ func TestNoClientDataInMetricsOrLogs(t *testing.T) {
 	log.Logger = zerolog.New(&logged).Level(zerolog.DebugLevel)
 	t.Cleanup(func() { log.Logger = previous })
 
-	configured := []store.Site{
+	configured := []config.Site{
 		{ID: "open", Slug: "open", Name: "Open", Enabled: true},
 		{ID: "strict", Slug: "strict", Name: "Strict", Enabled: true, AllowedHosts: []string{"allowed.example"}},
 	}
-	registry := sites.New(storedSites(configured), noResolver{})
+	registry := sites.New(configured, noResolver{})
 	m := newMetrics()
-	registry.OnReload = m.Sync
-	if err := registry.Reload(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	m.RegisterSites(configured)
+	registry.Resolve(context.Background())
 	handler := &pixel.Handler{
 		Sites:          registry,
 		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("172.16.0.0/12")},

@@ -1,5 +1,5 @@
-// Package sites keeps the configured sites in memory for the pixel path, so a hit never touches
-// the database (DESIGN.md "Storage"), and resolves hostname exclusions (DESIGN.md "Exclusions").
+// Package sites keeps the configured sites in memory for the pixel path and resolves hostname
+// exclusions (DESIGN.md "Exclusions").
 package sites
 
 import (
@@ -11,7 +11,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"github.com/gentoomaniac/pixel-tracker/pkg/store"
+	"github.com/gentoomaniac/pixel-tracker/pkg/config"
 )
 
 const (
@@ -20,17 +20,12 @@ const (
 	lookupTimeout   = 5 * time.Second
 )
 
-// Source lists the sites to serve; *store.Store implements it.
-type Source interface {
-	ListSites(ctx context.Context) ([]store.Site, error)
-}
-
 // Resolver looks up a hostname's addresses; *net.Resolver implements it.
 type Resolver interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
 
-// Site is the read-only, pixel-path view of a store.Site.
+// Site is the read-only, pixel-path view of a config.Site.
 type Site struct {
 	ID             string
 	Slug           string
@@ -55,7 +50,7 @@ func (s *Site) Excludes(addr netip.Addr) bool {
 	return false
 }
 
-// snapshot is replaced as a whole on every reload, so readers need no lock.
+// snapshot is replaced as a whole on every Resolve, so readers need no lock.
 type snapshot struct {
 	sites map[string]*Site
 	// resolved holds the last good addresses per exclusion hostname.
@@ -63,57 +58,49 @@ type snapshot struct {
 }
 
 type Registry struct {
-	source   Source
-	resolver Resolver
+	configured []config.Site
+	resolver   Resolver
 
-	// OnReload, if set before the first Reload, is called with the stored sites after every
-	// successful Reload, e.g. to keep the metrics in line with the configured sites.
-	OnReload func([]store.Site)
-
-	reloadMu sync.Mutex // serialises Reload; readers use current only
-	current  atomic.Pointer[snapshot]
+	resolveMu sync.Mutex // serialises Resolve; readers use current only
+	current   atomic.Pointer[snapshot]
 }
 
-// New returns an empty registry; call Reload to fill it.
-func New(source Source, resolver Resolver) *Registry {
-	r := &Registry{source: source, resolver: resolver}
+// New returns a registry of the configured sites; call Resolve to fill in the hostname exclusions.
+func New(configured []config.Site, resolver Resolver) *Registry {
+	r := &Registry{configured: configured, resolver: resolver}
 	r.current.Store(&snapshot{})
 	return r
 }
 
-// Lookup returns the site with this ID, without touching the database.
+// Lookup returns the site with this ID.
 func (r *Registry) Lookup(id string) (*Site, bool) {
 	site, ok := r.current.Load().sites[id]
 	return site, ok
 }
 
-// Reload reads all sites from the source and resolves their exclusion hostnames. On an error
-// from the source the previous sites stay; a hostname that fails keeps its last good addresses.
-func (r *Registry) Reload(ctx context.Context) error {
-	r.reloadMu.Lock()
-	defer r.reloadMu.Unlock()
+// Resolve builds the sites and looks up their exclusion hostnames. A hostname that fails keeps
+// its last good addresses.
+func (r *Registry) Resolve(ctx context.Context) {
+	r.resolveMu.Lock()
+	defer r.resolveMu.Unlock()
 
-	storedSites, err := r.source.ListSites(ctx)
-	if err != nil {
-		return err
-	}
 	previous := r.current.Load()
 	next := &snapshot{
-		sites:    make(map[string]*Site, len(storedSites)),
+		sites:    make(map[string]*Site, len(r.configured)),
 		resolved: map[string][]netip.Addr{},
 	}
 
-	for _, stored := range storedSites {
+	for _, configured := range r.configured {
 		site := &Site{
-			ID:             stored.ID,
-			Slug:           stored.Slug,
-			AllowedHosts:   stored.AllowedHosts,
-			Enabled:        stored.Enabled,
-			RequireReferer: stored.RequireReferer,
-			CountBots:      stored.CountBots,
-			RespectDNT:     stored.RespectDNT,
+			ID:             configured.ID,
+			Slug:           configured.Slug,
+			AllowedHosts:   configured.AllowedHosts,
+			Enabled:        configured.Enabled,
+			RequireReferer: configured.RequireReferer,
+			CountBots:      configured.CountBots,
+			RespectDNT:     configured.RespectDNT,
 		}
-		for _, entry := range stored.Exclusions {
+		for _, entry := range configured.Exclusions {
 			if prefix, err := netip.ParsePrefix(entry); err == nil {
 				site.excluded = append(site.excluded, unmapPrefix(prefix).Masked())
 			} else if addr, err := netip.ParseAddr(entry); err == nil {
@@ -128,13 +115,9 @@ func (r *Registry) Reload(ctx context.Context) error {
 	}
 
 	r.current.Store(next)
-	if r.OnReload != nil {
-		r.OnReload(storedSites)
-	}
-	return nil
 }
 
-// resolve returns the addresses of hostname, looking it up once per reload. A failed lookup
+// resolve returns the addresses of hostname, looking it up once per Resolve. A failed lookup
 // falls back to the previous snapshot. Only the hostname is logged, never an address.
 func (r *Registry) resolve(ctx context.Context, hostname string, previous, next *snapshot) []netip.Addr {
 	if addrs, done := next.resolved[hostname]; done {
@@ -152,7 +135,7 @@ func (r *Registry) resolve(ctx context.Context, hostname string, previous, next 
 	return addrs
 }
 
-// Run reloads every RefreshInterval until ctx is done.
+// Run resolves the hostnames every RefreshInterval until ctx is done.
 func (r *Registry) Run(ctx context.Context) {
 	ticker := time.NewTicker(RefreshInterval)
 	defer ticker.Stop()
@@ -161,9 +144,7 @@ func (r *Registry) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := r.Reload(ctx); err != nil {
-				log.Error().Err(err).Msg("reloading sites failed, keeping the previous ones")
-			}
+			r.Resolve(ctx)
 		}
 	}
 }

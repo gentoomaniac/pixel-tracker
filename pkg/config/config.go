@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -46,10 +45,8 @@ func (e *EnvString) UnmarshalYAML(unmarshal func(interface{}) error) error {
 type file struct {
 	PublicListen   EnvString   `yaml:"public_listen"`
 	AdminListen    EnvString   `yaml:"admin_listen"`
-	Database       EnvString   `yaml:"database"`
 	GeoIPDatabase  EnvString   `yaml:"geoip_database"`
 	TrustedProxies []EnvString `yaml:"trusted_proxies"`
-	AdminOrigin    EnvString   `yaml:"admin_origin"`
 	Sites          []siteFile  `yaml:"sites"`
 }
 
@@ -87,12 +84,9 @@ type Site struct {
 type Config struct {
 	PublicListen  string
 	AdminListen   string
-	Database      string
 	GeoIPDatabase string
 	// TrustedProxies are the peers whose X-Forwarded-For header is believed.
 	TrustedProxies []netip.Prefix
-	// AdminOrigin is the origin POSTs to the admin UI must come from, e.g. https://host.
-	AdminOrigin string
 	// Sites may be empty; the tracker then counts nothing.
 	Sites []Site
 }
@@ -116,9 +110,7 @@ func Parse(content []byte) (*Config, error) {
 	c := &Config{
 		PublicListen:  string(f.PublicListen),
 		AdminListen:   string(f.AdminListen),
-		Database:      string(f.Database),
 		GeoIPDatabase: string(f.GeoIPDatabase),
-		AdminOrigin:   string(f.AdminOrigin),
 	}
 	if c.PublicListen == "" {
 		c.PublicListen = defaultPublicListen
@@ -128,14 +120,6 @@ func Parse(content []byte) (*Config, error) {
 	}
 
 	var errs []error
-	if c.Database == "" {
-		errs = append(errs, errors.New("database: required"))
-	}
-	if c.AdminOrigin == "" {
-		errs = append(errs, errors.New("admin_origin: required"))
-	} else if u, err := url.Parse(c.AdminOrigin); err != nil || u.Scheme == "" || u.Host == "" || u.Path != "" {
-		errs = append(errs, fmt.Errorf("admin_origin: %q must look like https://host[:port]", c.AdminOrigin))
-	}
 	for _, entry := range f.TrustedProxies {
 		prefix, err := netip.ParsePrefix(string(entry))
 		if err != nil {

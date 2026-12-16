@@ -8,7 +8,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
-	"github.com/gentoomaniac/pixel-tracker/pkg/store"
+	"github.com/gentoomaniac/pixel-tracker/pkg/config"
 )
 
 func newMetrics() *Metrics { return New(func() int64 { return 1700000000 }) }
@@ -38,9 +38,9 @@ func assertScrape(t *testing.T, m *Metrics, present, absent []string) {
 	}
 }
 
-func TestSyncCreatesInfoAndZeroCounters(t *testing.T) {
+func TestRegisterSitesCreatesInfoAndZeroCounters(t *testing.T) {
 	m := newMetrics()
-	m.Sync([]store.Site{{Slug: "blog", Name: "My Blog", Enabled: true}})
+	m.RegisterSites([]config.Site{{Slug: "blog", Name: "My Blog", Enabled: true}})
 
 	assertScrape(t, m, []string{
 		`pixel_site_info{enabled="true",name="My Blog",site="blog"} 1`,
@@ -60,19 +60,6 @@ func TestSyncCreatesInfoAndZeroCounters(t *testing.T) {
 	}
 }
 
-func TestSyncDropsGoneAndChangedSites(t *testing.T) {
-	m := newMetrics()
-	m.Sync([]store.Site{
-		{Slug: "blog", Name: "Blog", Enabled: true},
-		{Slug: "shop", Name: "Shop", Enabled: true},
-	})
-	m.Sync([]store.Site{{Slug: "blog", Name: "Blog", Enabled: false}})
-
-	assertScrape(t, m,
-		[]string{`pixel_site_info{enabled="false",name="Blog",site="blog"} 1`},
-		[]string{`enabled="true"`, `pixel_site_info{enabled="true",name="Shop"`})
-}
-
 func TestRecording(t *testing.T) {
 	m := newMetrics()
 	m.Hit("blog", "DE")
@@ -84,41 +71,4 @@ func TestRecording(t *testing.T) {
 	if got := testutil.ToFloat64(m.hits.WithLabelValues("blog", "DE")); got != 2 {
 		t.Errorf("blog DE = %v", got)
 	}
-	if got := m.HitsSinceStart("blog"); got != 3 {
-		t.Errorf("HitsSinceStart(blog) = %v, want 3", got)
-	}
-	if got := m.HitsSinceStart("none"); got != 0 {
-		t.Errorf("HitsSinceStart(none) = %v", got)
-	}
-}
-
-func TestResetSiteKeepsOtherSitesAndZeroCounters(t *testing.T) {
-	m := newMetrics()
-	m.Sync([]store.Site{{Slug: "blog", Name: "Blog", Enabled: true}, {Slug: "shop", Name: "Shop", Enabled: true}})
-	m.Hit("blog", "DE")
-	m.Hit("shop", "DE")
-	m.Ignored("blog", "bot")
-
-	m.ResetSite("blog")
-
-	assertScrape(t, m, []string{
-		`pixel_ignored_total{reason="bot",site="blog"} 0`,
-		`pixel_hits_total{country="DE",site="shop"} 1`,
-		`pixel_site_info{enabled="true",name="Blog",site="blog"} 1`,
-	}, []string{`pixel_hits_total{country="DE",site="blog"}`})
-}
-
-func TestDeleteSiteRemovesEverySeries(t *testing.T) {
-	m := newMetrics()
-	m.Sync([]store.Site{{Slug: "blog", Name: "Blog", Enabled: true}, {Slug: "shop", Name: "Shop", Enabled: true}})
-	m.Hit("blog", "DE")
-
-	m.DeleteSite("blog")
-
-	assertScrape(t, m,
-		[]string{`pixel_site_info{enabled="true",name="Shop",site="shop"} 1`},
-		[]string{`site="blog"`})
-
-	// A later sync must not trip over the info series that is already gone.
-	m.Sync([]store.Site{{Slug: "shop", Name: "Shop", Enabled: true}})
 }
