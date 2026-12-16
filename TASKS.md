@@ -3,12 +3,10 @@
 The design is in DESIGN.md. Each task is one or a few atomic commits with tests; `gofumpt`,
 `go vet`, `go test -race ./...` pass on every commit (the CI in `.github/workflows` runs the same).
 
-1. **Release:** push to GitHub (the user creates the repo), tag `v0.1.0` so the workflow builds
-   the image.
-2. **Puppet (in ~/git/puppet, done by another session):** role
+1. **Puppet (in ~/git/puppet, done by another session):** role
    with `docker::run`, Traefik routers (public pixel, LAN-only admin), mmdb download timer,
    scrape job, DNS in dnsdata `zones/*.db`.
-3. **Grafana (in ~/git/puppet/scripts/grafana-dashboards, done by another session):** dashboard in code as described in
+2. **Grafana (in ~/git/puppet/scripts/grafana-dashboards, done by another session):** dashboard in code as described in
    DESIGN.md.
 
 ## Later

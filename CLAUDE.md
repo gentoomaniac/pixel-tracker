@@ -9,5 +9,8 @@ decision; TASKS.md is the queue (a finished task is removed in its last commit).
 - Privacy is a feature: page views per country only. Never log, store or export a visitor's IP
   or header value, never set cookies or visitor IDs (unique visitors were dropped
   on purpose, GDPR). The owner's own exclusion entries in the config are fine.
-- No remote yet: the user creates the GitHub repo; push only when asked.
+- Remotes: `origin` GitHub (`gentoomaniac/pixel-trackee`, name typo pending a rename),
+  `forgejo` on git.srv.gentoomaniac.net. Push only when asked, with the git-ignored deploy key:
+  `GIT_SSH_COMMAND="ssh -i /home/marco/git/pixel-tracker/id_ed25519 -o IdentitiesOnly=yes"`.
+  A `v*` tag builds the release image on GitHub.
 - Deployment and the Grafana dashboard live in ~/git/puppet (its own rules apply there).
