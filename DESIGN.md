@@ -107,10 +107,11 @@ most likely still be personal data under GDPR (pseudonymised), so the tracker do
 | `pixel_geoip_build_timestamp_seconds` | gauge | | build date of the loaded geo database |
 
 Cardinality is bounded: `site` only takes configured slugs (plus `unknown`), `country` only the
-codes in `geo.Countries`. All counters start at 0 for every configured site: the ignored
-ones per reason, the hit ones per country in `geo.Countries` (ISO 3166-1 alpha-2, XK,
-`unknown`, `private`; about 250 series per site). Prometheus' `increase()` never counts a
-series' first sample, so a hit counter created by its first hit would lose that hit.
+codes in `geo.Countries`. All counters start at 0: for every configured site the ignored ones
+per reason and the hit ones per country in `geo.Countries` (ISO 3166-1 alpha-2, XK, `unknown`,
+`private`; about 250 series per site), for `unknown` only `unknown_site`, the one reason it can
+get. Prometheus' `increase()` never counts a series' first sample, so a counter created by its
+first increment would lose that increment.
 
 The tracker doesn't aggregate; Prometheus keeps the time series (user, 2026-12-15).
 

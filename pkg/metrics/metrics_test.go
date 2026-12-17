@@ -53,12 +53,12 @@ func TestRegisterSitesCreatesInfoAndZeroCounters(t *testing.T) {
 		`pixel_hits_total{country="unknown",site="blog"} 0`,
 		`pixel_hits_total{country="private",site="blog"} 0`,
 		`pixel_geoip_build_timestamp_seconds 1.7e+09`,
-	}, []string{`pixel_hits_total{country="SE",site="unknown"}`})
+	}, []string{`pixel_hits_total{country="SE",site="unknown"}`, `reason="dnt",site="unknown"`})
 	if got := testutil.CollectAndCount(m.hits); got != len(geo.Countries) {
 		t.Errorf("hit series = %d, want one per country for blog only", got)
 	}
-	if got := testutil.CollectAndCount(m.ignored); got != 12 {
-		t.Errorf("ignored series = %d, want 6 reasons for blog and for unknown", got)
+	if got := testutil.CollectAndCount(m.ignored); got != 7 {
+		t.Errorf("ignored series = %d, want 6 reasons for blog and unknown_site for unknown", got)
 	}
 	body := scrape(t, m)
 	for _, name := range []string{"go_goroutines", "process_open_fds"} {

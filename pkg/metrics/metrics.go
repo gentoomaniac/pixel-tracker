@@ -58,7 +58,8 @@ func New(geoBuildEpoch func() int64) *Metrics {
 			Help: "Build date of the loaded geo database, 0 if none is loaded.",
 		}, func() float64 { return float64(geoBuildEpoch()) }),
 	)
-	m.precreateIgnored(pixel.UnknownSite)
+	// Unknown IDs only ever count as unknown_site, so that is the one zero series they need.
+	m.ignored.WithLabelValues(pixel.UnknownSite, pixel.ReasonUnknownSite)
 	return m
 }
 
