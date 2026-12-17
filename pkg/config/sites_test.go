@@ -45,6 +45,7 @@ func TestParseSiteErrors(t *testing.T) {
 	}{
 		"bad slug":         {"  - {slug: Blog, id: bbbbbbbbbbbb}\n", []string{"slug", "Blog"}},
 		"empty slug":       {"  - {id: bbbbbbbbbbbb}\n", []string{"sites[1]", "slug"}},
+		"reserved slug":    {"  - {slug: unknown, id: bbbbbbbbbbbb}\n", []string{`site "unknown"`, "reserved"}},
 		"duplicate slug":   {"  - {slug: good, id: bbbbbbbbbbbb}\n", []string{`site "good"`, "slug"}},
 		"short id":         {"  - {slug: other, id: abc}\n", []string{`site "other"`, "id"}},
 		"id with 1, 8, 9":  {"  - {slug: other, id: aaaaaaaa1890}\n", []string{`site "other"`, "id"}},

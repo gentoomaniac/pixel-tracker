@@ -18,7 +18,8 @@ One fixed URL for every site; only the site ID in the path differs (user, 2026-1
 `<id>` is random and opaque (12 lower-case base32 characters), made once with
 `pixel-tracker gen-id` and written into the config, so the public URL reveals nothing about
 which sites exist and IDs can't be guessed. Each site also has a readable slug (lower-case
-letters, digits, `-`) used as the Prometheus `site` label, which only the LAN sees.
+letters, digits, `-`; `unknown` is reserved) used as the Prometheus `site` label, which only
+the LAN sees.
 
 ## Listeners
 
@@ -135,8 +136,8 @@ is no database file, no migrations and nothing to back up.
 - A config change takes effect on a restart (Puppet restarts the container when the file
   changes). Counters reset then; Prometheus handles counter resets. A removed site's series
   disappear with the restart.
-- The config is validated as a whole at startup: unique slugs and IDs, ID format, hostnames,
-  exclusion entries. An invalid config refuses to start, so a typo can't silently drop a site.
+- The config is validated as a whole at startup: unique slugs and IDs, the reserved slug
+  `unknown`, ID format, hostnames, exclusion entries. An invalid config refuses to start, so a typo can't silently drop a site.
 - `pixel-tracker gen-id` prints a new random site ID.
 
 Counters are not persisted: Prometheus keeps the history.

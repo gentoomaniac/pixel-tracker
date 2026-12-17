@@ -159,6 +159,8 @@ func validateSites(files []siteFile) ([]Site, []error) {
 		switch {
 		case !slugPattern.MatchString(f.Slug):
 			fail("slug %q must match %s", f.Slug, slugPattern)
+		case f.Slug == UnknownSiteSlug:
+			fail("slug %q is reserved for requests with unknown IDs", f.Slug)
 		case slugs[f.Slug]:
 			fail("slug is used by another site")
 		}

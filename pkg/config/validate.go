@@ -16,6 +16,10 @@ var (
 
 const maxHostnameLength = 253
 
+// UnknownSiteSlug is the site label of requests for IDs that don't exist, so no configured site
+// may use it.
+const UnknownSiteSlug = "unknown"
+
 // ValidateHostname accepts a DNS name; it does not resolve it.
 func ValidateHostname(host string) error {
 	if len(host) > maxHostnameLength || !hostnamePattern.MatchString(host) || numericLastLabel.MatchString(host) {

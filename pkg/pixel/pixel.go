@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gentoomaniac/pixel-tracker/pkg/config"
 	"github.com/gentoomaniac/pixel-tracker/pkg/sites"
 )
 
@@ -32,7 +33,7 @@ const (
 )
 
 // UnknownSite is the site label of requests for IDs that don't exist.
-const UnknownSite = "unknown"
+const UnknownSite = config.UnknownSiteSlug
 
 const (
 	pathPrefix = "/p/"

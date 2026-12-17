@@ -21,8 +21,8 @@ Mount the config and the geo database read-only; nothing else needs to be writab
 ## Configuration
 
 See [config.example.yaml](config.example.yaml). The config is checked as a whole at startup;
-a mistake (duplicate slug or ID, bad exclusion entry, unknown key) stops the tracker instead of
-silently dropping a site. Changes take effect on a restart; only the hostnames in
+a mistake (duplicate slug or ID, the reserved slug `unknown`, bad exclusion entry, unknown
+key) stops the tracker instead of silently dropping a site. Changes take effect on a restart; only the hostnames in
 `exclusions` are looked up again every 5 minutes while running.
 
 The geo database is DB-IP "IP to Country Lite" in mmdb format, updated monthly
